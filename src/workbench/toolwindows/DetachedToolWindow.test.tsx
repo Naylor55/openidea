@@ -4,6 +4,7 @@ import { Window as NativeWindow } from "@tauri-apps/api/window";
 import { Webview } from "@tauri-apps/api/webview";
 import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
+import { setToolWindowViewMode, viewModeOf } from "./store";
 import { ToolWindowSurface } from "./DetachedToolWindow";
 
 vi.mock("@/platform/auxWindow", () => ({ windowLabel: () => "main" }));
@@ -168,4 +169,30 @@ it("asks for no full-screen state off macOS", async () => {
   expect(native.onResized).not.toHaveBeenCalled();
   view.unmount();
   frame.remove();
+});
+
+it("docks the panel again when the popup loads an inaccessible error page", async () => {
+  const child = {
+    closed: false,
+    close: vi.fn(),
+    get document() {
+      throw new DOMException("Error page", "SecurityError");
+    },
+  };
+  vi.spyOn(window, "open").mockReturnValue(child as unknown as Window);
+  vi.spyOn(NativeWindow, "getByLabel").mockResolvedValue(null);
+  setToolWindowViewMode("project", "float");
+  try {
+    const view = render(
+      <ToolWindowSurface id="project" title="Project" mode="float">
+        Project
+      </ToolWindowSurface>,
+    );
+    expect(viewModeOf("project")).toBe("dockPinned");
+    expect(view.getByText("Project")).toBeInTheDocument();
+    view.unmount();
+    expect(child.close).toHaveBeenCalledOnce();
+  } finally {
+    setToolWindowViewMode("project", "dockPinned");
+  }
 });
